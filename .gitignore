@@ -1,7 +1,8 @@
-# Produtos temporarios; a ROM final da raiz e intencionalmente versionada.
+# Temporary build products; the final ROM in the root is intentionally versioned.
 /build/
 /work/
 /videos/
+/music/
 /musicas/
 __pycache__/
 *.py[cod]

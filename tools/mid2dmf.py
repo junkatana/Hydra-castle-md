@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""MIDI do Hydra Castle -> modulo DefleMask (.dmf v24, Genesis) editavel no DefleMask e no Furnace.
+"""Hydra Castle MIDI -> DefleMask module (.dmf v24, Genesis), editable in DefleMask and Furnace.
 
-Reduz os 16 canais do MIDI aos do Mega Drive: FM1-5 e PSG1-3 (melodia e harmonia), FM6 = DAC (bumbo, caixa, tons,
-pratos, gravados do FluidR3) e ruido do PSG (chimbal). Timbres: banco XG de Wohlstand (tools/dados/xg.wopn, MIT).
-Grade: 12 linhas por tempo (24 abaixo de 120 bpm).   uso: mid2dmf.py entrada.mid saida.dmf [--laco] ["Nome"]
+Reduces the 16 MIDI channels to the Mega Drive's: FM1-5 and PSG1-3 (melody and harmony), FM6 = DAC (kick, snare, toms,
+cymbals, recorded from FluidR3) and PSG noise (hi-hat). Patches: XG bank by Wohlstand (tools/data/xg.wopn, MIT).
+Grid: 12 rows per beat (24 below 120 bpm).   usage: mid2dmf.py input.mid output.dmf [--loop] ["Name"]
 """
 import math, struct, subprocess, sys, tempfile, wave, zlib
 from pathlib import Path
@@ -17,7 +17,7 @@ DT = {0: 3, 1: 4, 2: 5, 3: 6, 4: 3, 5: 2, 6: 1, 7: 0}
 
 
 def banco():
-    d = (AQUI / 'dados/xg.wopn').read_bytes()
+    d = (AQUI / 'data/xg.wopn').read_bytes()
     m, p = struct.unpack('>HH', d[13:17]); o = 18 + 34 * (m + p); res = []
     for i in range(128):
         r = d[o + 69 * i:o + 69 * i + 69]
@@ -28,13 +28,13 @@ def banco():
 
 
 GM = banco()
-# familias que ficam boas no PSG (ataque curto ou fundo); o resto prefere FM
+# families that sound good on the PSG (short attack or pad); the rest prefers FM
 PSG_BOM = set(range(8, 16)) | {45, 46} | set(range(24, 28)) | set(range(80, 104))
 CURTO = set(range(0, 16)) | {45, 46, 47} | set(range(24, 40)) | {104, 105, 106, 107, 108, 112, 113, 114, 115, 116, 117, 118}
 
 
 def le(arq):
-    """notas (linha inicial/final em fracao) e curvas de controle por canal"""
+    """notes (fractional start/end row) and controller curves per channel"""
     mid = mido.MidiFile(arq); T = mid.ticks_per_beat
     ev = []
     for tr in mid.tracks:
@@ -72,7 +72,7 @@ def le(arq):
             abertas[c, x.note] = n; notas.append(n); fim = max(fim, ln)
         elif x.type in ('note_off', 'note_on') and (c, x.note) in abertas:
             abertas.pop((c, x.note))['b'] = ln; fim = max(fim, ln)
-    for n in notas:              # kit orquestral: 41..53 sao timpanos afinados
+    for n in notas:              # orchestral kit: 41..53 are tuned timpani
         if n['c'] == 9 and n['prog'] == 48 and 41 <= n['n'] <= 53: n.update(c=16, prog=47)
         if n['b'] is None: n['b'] = fim
         n['b'] = max(n['b'], n['a'] + 1)
@@ -81,7 +81,7 @@ def le(arq):
 
 
 def alinha(notas, curva):
-    """muitas musicas comecam deslocadas meia linha: sem isto o arredondamento empurra uma nota para tras e a outra para a frente"""
+    """many songs start half a row off: without this, rounding pushes one note back and the next one forward"""
     a = np.array([n['a'] for n in notas]); erro = lambda d: np.abs((a - d) - np.round(a - d)).mean()
     d = min(np.arange(-.5, .5, .01), key=lambda d: (round(erro(d), 3), abs(d)))
     for n in notas: n['a'] = max(0, n['a'] - d); n['b'] = max(n['b'] - d, n['a'] + 1)
@@ -93,22 +93,22 @@ db = lambda x: 20 * math.log10(max(x, 1e-4))
 
 
 def distribui(notas):
-    """nota -> canal 0..7 (FM1-5, PSG1-3), com roubo de voz por importancia"""
+    """note -> channel 0..7 (FM1-5, PSG1-3), with voice stealing by importance"""
     mel = [n for n in notas if n['c'] != 9]
     partes = {}
     for n in mel:
         n['forca'] = 1.5 * db(n['vel'] * n['g']); partes.setdefault(n['c'], []).append(n)
-    # sons iguais ao mesmo tempo (vozes dobradas): fica a mais forte
+    # same sound at the same time (doubled voices): keep the loudest
     mel.sort(key=lambda n: (round(n['a']), -n['forca']))
     ult, vivos = {}, []
     for n in mel:
         ja = [m for m in ult.get(n['n'], []) if m['b'] > n['a'] + 1]
-        # dobra no uníssono ou eco curto da mesma altura
+        # unison double or short echo of the same pitch
         if any(m['c'] != n['c'] and abs(m['a'] - n['a']) < 5 and m['forca'] >= n['forca'] - 6 for m in ja): continue
         ult[n['n']] = ja + [n]; vivos.append(n)
     media = {c: (np.mean([n['n'] for n in ns]), np.mean([n['forca'] for n in ns])) for c, ns in partes.items()}
     baixo = min((c for c in media if media[c][0] < 52 and partes[c][0]['prog'] not in (47, 117, 118) and len(partes[c]) > 12), key=lambda c: media[c][0] - .5 * media[c][1], default=None)
-    # importancia: forca, mais a ponta de cada acorde, o baixo, e notas longas
+    # importance: loudness, plus the top of each chord, the bass, and long notes
     inst = {}
     for n in vivos: inst.setdefault((n['c'], round(n['a'])), []).append(n)
     for g in inst.values():
@@ -118,7 +118,7 @@ def distribui(notas):
             if n['c'] == baixo: n['imp'] += 12 if k == len(g) - 1 else -6
             if 30 <= n['prog'] <= 31 or 56 <= n['prog'] <= 87: n['imp'] += 4
             if n['prog'] in (118, 119): n['imp'] += 2
-    # em cada linha, as graves e as melodias escolhem primeiro
+    # on each row, bass and melody choose first
     vivos.sort(key=lambda n: (round(n['a']), -n['imp']))
     ocup, dono, canais, fora = [None] * 8, [None] * 8, [[] for _ in range(8)], 0
     for n in vivos:
@@ -137,7 +137,7 @@ def distribui(notas):
     return canais, len(mel), fora
 
 
-# ---- bateria: nota GM -> (classe PCM) ou ruido
+# ---- drums: GM note -> (PCM class) or noise
 def classe(n, kit=0):
     if n in (35, 36): return 36
     if n in (38, 40): return 38
@@ -158,7 +158,7 @@ _perc = {}
 
 
 def percussao(n, kit, forca):
-    """amostra da bateria do FluidR3 a 16 kHz, 16 bits"""
+    """FluidR3 drum sample at 16 kHz, 16 bits"""
     if (n, kit) in _perc: return (_perc[n, kit] * forca).astype('<i2')
     with tempfile.TemporaryDirectory() as d:
         m = mido.MidiFile(); t = mido.MidiTrack(); m.tracks.append(t)
@@ -190,7 +190,7 @@ def converte(ent, sai, laco, titulo):
     notas, curva, bpm, fim = le(ent); alinha(notas, curva)
     canais, total, fora = distribui(notas)
     TPL = 2 if bpm >= 110 else 3; RPB = 12
-    if bpm < 120:          # musica lenta: 12 linhas por tempo nao tem as fusas (1,5 linha); dobra a grade
+    if bpm < 120:          # slow song: 12 rows per beat cannot hold 32nd notes (1.5 rows); double the grid
         RPB = 24; TPL = 1 if bpm >= 110 else 2; fim *= 2
         for n in notas: n['a'] *= 2; n['b'] *= 2
         curva = [[(q[0] * 2, *q[1:]) for q in cv] for cv in curva]
@@ -208,7 +208,7 @@ def converte(ent, sai, laco, titulo):
         return idx[k]
 
     for c in range(8):
-        cn = c if c < 5 else c + 1          # o canal 5 do .dmf e o FM6 (bateria); os PSG sao 6 a 8
+        cn = c if c < 5 else c + 1          # .dmf channel 5 is FM6 (drums); the PSG channels are 6 to 8
         seq = sorted(canais[c], key=lambda n: n['a']); ult = dict(i=None, v=None, p=None, f=0x80, porta=False)
         for k, n in enumerate(seq):
             r = round(n['a'])
@@ -228,13 +228,13 @@ def converte(ent, sai, laco, titulo):
             ce['n'] = toca(base)
             if ult['porta']: ce['fx'].append((3, 0)); ult['porta'] = False
             if c < 5: ii = inst(('f', n['prog']), lambda: ins_fm(n['prog']))
-            elif n['prog'] in CURTO: ii = inst('pc', lambda: ins_psg('PSG curto', [15, 14, 13, 12, 11, 11, 10, 10, 9, 9, 8, 8, 7, 7, 6, 6, 5, 5, 4, 4, 3]))
-            elif n['prog'] in range(40, 56): ii = inst('ps', lambda: ins_psg('PSG cordas', [9, 11, 12, 13, 14]))
-            else: ii = inst('pl', lambda: ins_psg('PSG longo', [15, 14, 13, 13, 12]))
+            elif n['prog'] in CURTO: ii = inst('pc', lambda: ins_psg('PSG short', [15, 14, 13, 12, 11, 11, 10, 10, 9, 9, 8, 8, 7, 7, 6, 6, 5, 5, 4, 4, 3]))
+            elif n['prog'] in range(40, 56): ii = inst('ps', lambda: ins_psg('PSG strings', [9, 11, 12, 13, 14]))
+            else: ii = inst('pl', lambda: ins_psg('PSG long', [15, 14, 13, 13, 12]))
             if ult['i'] != ii: ce['i'] = ult['i'] = ii
 
             def volume(g):
-                a = -1.35 * db(n['vel'] * g) + REF          # REF: volume geral
+                a = -1.35 * db(n['vel'] * g) + REF          # REF: overall volume
                 if c < 5:
                     i = GM[n['prog']]; car = {4: (2, 3), 5: (1, 2, 3), 6: (1, 2, 3), 7: (0, 1, 2, 3)}.get(i['alg'], (3,))
                     tl = min(i['ops'][q][1] & 127 for q in car); alvo = min(120, max(tl, 5) + max(0, a) / .75)
@@ -245,7 +245,7 @@ def converte(ent, sai, laco, titulo):
             if c < 5:
                 p = 0x10 if n['pan'] < 36 else 0x01 if n['pan'] > 92 else 0x11
                 if ult['p'] != p: ce['fx'].append((8, p)); ult['p'] = p
-            # curvas de volume e altura durante a nota
+            # volume and pitch curves during the note
             cv = curva[n['c']]
             f0 = max(0, min(255, round(0x80 + (n['pb'] - base) * 127)))
             if abs(f0 - ult['f']) > 5 or (f0 == 0x80 and ult['f'] != f0): ce['fx'].append((0xE5, f0)); ult['f'] = f0
@@ -258,13 +258,13 @@ def converte(ent, sai, laco, titulo):
                 if rr <= r or rr >= fimn: continue
                 nv = volume(q[1])
                 if abs(nv - ult['v']) >= (5 if c < 5 else 1): cel[cn][rr]['v'] = ult['v'] = nv
-                if abs(q[2] - base) > 1:           # passou de um semitom: troca a nota sem atacar de novo (porta instantanea)
+                if abs(q[2] - base) > 1:           # went past one semitone: change the note without a new attack (instant portamento)
                     base = round(q[2]); cel[cn][rr]['n'] = toca(base); cel[cn][rr]['fx'].append((3, 0xFF)); ult['porta'] = True
                 nf = max(0, min(255, round(0x80 + (q[2] - base) * 127)))
                 if abs(nf - ult['f']) > 10 or (nf != ult['f'] and abs(q[2] - round(q[2])) < .02): cel[cn][rr]['fx'].append((0xE5, nf)); ult['f'] = nf
             if fimn < prox and fimn < nl: cel[cn][fimn]['n'] = 'off'
         if laco and seq and cel[cn][0]['n'] is None: cel[cn][0]['n'] = 'off'
-    # bateria
+    # drums
     amostras, qual = [], {}
     bat = {}
     for n in notas:
@@ -275,9 +275,9 @@ def converte(ent, sai, laco, titulo):
         pcm = [(classe(n['n'], n['prog']), n) for n in ns if not isinstance(classe(n['n'], n['prog']), str)]
         if pcm:
             k, n = max(pcm, key=lambda p: peso[p[0]] + 4 * p[1]['vel'] * p[1]['g'] / topo)
-            q = n['vel'] * n['g'] / topo; niv = 0 if q > .62 else 1 if q > .33 else 2       # tres intensidades
+            q = n['vel'] * n['g'] / topo; niv = 0 if q > .62 else 1 if q > .33 else 2       # three loudness levels
             ch = (k, 48 if n['prog'] == 48 else 0, niv)
-            if ch not in qual: qual[ch] = len(amostras); amostras.append((f'perc {k} {"forte medio fraco".split()[niv]}', percussao(k, ch[1], (1, .6, .34)[niv])))
+            if ch not in qual: qual[ch] = len(amostras); amostras.append((f'perc {k} {"loud medium soft".split()[niv]}', percussao(k, ch[1], (1, .6, .34)[niv])))
             cel[5][r]['n'] = 48 + qual[ch] % 12
             if banco_at != qual[ch] // 12: banco_at = qual[ch] // 12; cel[5][r]['fx'].append((0xEB, banco_at))
             pcm = [p[0] for p in pcm]
@@ -286,14 +286,14 @@ def converte(ent, sai, laco, titulo):
         if ru:
             t, n = max(ru, key=lambda q: q[1]['vel'])
             a = -db(n['vel'] * n['g']); v = max(4, min(12, round(12 - a / 2)))
-            ii = inst('h' + t, lambda: ins_psg('chimbal aberto' if t == 'a' else 'chimbal', [13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0] if t == 'a' else [12, 8, 4, 1, 0]))
-            cel[9][r].update(n=50, i=ii, v=v)      # agudo (N/512)
+            ii = inst('h' + t, lambda: ins_psg('open hi-hat' if t == 'a' else 'hi-hat', [13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0] if t == 'a' else [12, 8, 4, 1, 0]))
+            cel[9][r].update(n=50, i=ii, v=v)      # high pitch (N/512)
     cel[5][0]['fx'].append((0x17, 1)); cel[9][0]['fx'].append((0x20, 1))
     if laco: cel[0][nl - 1]['fx'] = cel[0][nl - 1]['fx'][:2] + [(0x0B, 0)]
     else: cel[0][nl - 1]['fx'] = cel[0][nl - 1]['fx'][:2] + [(0xFF, 0)]
 
     out = bytearray(b'.DelekDefleMask.' + bytes([24, 2]))
-    for s in (titulo, 'Matajuurou (arranjo para Mega Drive)'):
+    for s in (titulo, 'Matajuurou (Mega Drive arrangement)'):
         s = s.encode('ascii', 'replace'); out += bytes([len(s)]) + s
     h = str(hz).encode()[:3]
     out += bytes([RPB // 3, RPB, 0, TPL, TPL, 1, 1]) + h + bytes(3 - len(h)) + struct.pack('<I', PATLEN) + bytes([npat])
@@ -305,7 +305,7 @@ def converte(ent, sai, laco, titulo):
             if q['n'] is None: out += struct.pack('<hh', 0, 0)
             elif q['n'] == 'off': out += struct.pack('<hh', 100, 0)
             else:
-                s, o = q['n'] % 12, q['n'] // 12 - 1 - (2 if 6 <= c <= 8 else 0)      # no PSG o .dmf conta duas oitavas acima
+                s, o = q['n'] % 12, q['n'] // 12 - 1 - (2 if 6 <= c <= 8 else 0)      # on the PSG the .dmf counts two octaves higher
                 out += struct.pack('<hh', 12, o - 1) if s == 0 else struct.pack('<hh', s, o)
             out += struct.pack('<h', -1 if q['v'] is None else q['v'])
             fx = q['fx'][:EFX[c]] + [(-1, -1)] * EFX[c]
@@ -315,9 +315,9 @@ def converte(ent, sai, laco, titulo):
     for nome, y in amostras:
         nome = nome.encode(); out += struct.pack('<I', len(y)) + bytes([len(nome)]) + nome + bytes([3, 5, 50, 16]) + y.tobytes()
     Path(sai).write_bytes(zlib.compress(bytes(out), 9))
-    print(f'{Path(sai).name}: {nl} linhas a {hz} Hz = {nl * TPL / hz:.1f} s, {total} notas, {sum(map(len, canais))} tocadas, {len(insts)} instrumentos, {len(amostras)} amostras')
+    print(f'{Path(sai).name}: {nl} rows at {hz} Hz = {nl * TPL / hz:.1f} s, {total} notes, {sum(map(len, canais))} played, {len(insts)} instruments, {len(amostras)} samples')
 
 
 if __name__ == '__main__':
     a = [x for x in sys.argv[1:] if not x.startswith('--')]
-    converte(a[0], a[1], '--laco' in sys.argv, a[2] if len(a) > 2 else Path(a[0]).stem)
+    converte(a[0], a[1], '--loop' in sys.argv, a[2] if len(a) > 2 else Path(a[0]).stem)

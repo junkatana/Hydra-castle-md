@@ -17,6 +17,6 @@ const ROMHeader rom_header = {
     0x00200001,
     0x0020FFFF,
     "            ",
-    "E.HASHIMOTO 2011 - PORTE MD - GPLV2     ",
+    "E.HASHIMOTO 2011 - MD PORT - GPLV2      ",
     "JUE             "
 };

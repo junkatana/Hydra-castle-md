@@ -1,15 +1,15 @@
 // Hydra Castle Labyrinth - Mega Drive: video. GPLv2.
-// VRAM: 0x0000-0xBFFF tiles | 0xC000 plano A | 0xD000 janela (HUD) | 0xE000 plano B | 0xF000 sprites | 0xF400 hscroll
+// VRAM: 0x0000-0xBFFF tiles | 0xC000 plane A | 0xD000 window (HUD) | 0xE000 plane B | 0xF000 sprites | 0xF400 hscroll
 #include <genesis.h>
 #include "video.h"
-#include "arte.h"
+#include "art.h"
 
 #define W16(p) (*(const u16 *)(p))
 #define S32_(p) (*(const u32 *)(p))
-#define T_PRETO 1				// 1..8: tile com 8,1..7 linhas pretas em cima
+#define T_PRETO 1				// 1..8: tile with 8,1..7 black lines at the top
 #define T_ESC 16
 #define T_HUD (T_ESC + N_ESC)			// 24x5
-#define T_CAIXA (T_HUD + 120)			// 6 sprites de 4x4
+#define T_CAIXA (T_HUD + 120)			// 6 sprites of 4x4
 #define T_SALA (T_CAIXA + 96)
 #define T_SPR ((T_SALA + MAX_TILES_SALA + 3) & ~3)
 #define T_FIM 1536
@@ -24,7 +24,7 @@ u16 pad_agora, vid_pula, vid_quadros, vid_esc;
 s16 vid_cam, vid_treme;
 
 static u16 ult_quadro;
-static u32 cv32[960];				// 3840 bytes: area de desenho comum
+static u32 cv32[960];				// 3840 bytes: shared drawing area
 #define cv ((u8 *)cv32)
 static u32 hud32[960];
 #define hud ((u8 *)hud32)
@@ -33,7 +33,7 @@ static u16 linha[64];
 // ---------------------------------------------------------------- sprites
 Spr lista[112];
 u16 nlista;
-vid_rep vid_r;				// o ultimo quadro desenhado, quando e um sprite so
+vid_rep vid_r;				// the last drawn frame, when it is a single sprite
 static u16 sat[80 * 4], sat2[80 * 4];
 #define MAXE 250
 static struct { u16 q, tile, uso; } ent[MAXE + 1];
@@ -66,7 +66,7 @@ static __attribute__((noinline)) u16 carrega(u16 q, const u8 *f)
 {
 	cont_carga++;
 	u16 nt = f[1], n = (nt + 3) >> 2;
-	for (u16 prot = 2; prot; prot--) {		// 1a volta protege o quadro anterior, que ainda esta na tela
+	for (u16 prot = 2; prot; prot--) {		// the first pass protects the previous frame, which is still on screen
 		u16 u = cursor_u, ini = u, cont = 0;
 		for (u16 passo = 0; passo < UNID + n; passo++) {
 			cont_passo++;
@@ -119,9 +119,9 @@ void vid_celula(s16 x, s16 y, u16 cel, u16 alto)
 	}
 }
 
-/* Grupos: cada chamada de vid_grupo() abre um grupo de sprites (as cabecas da Hydra). Quando passam do limite de 320
-   pixels por linha, o VDP some com os ultimos da lista; por isso a ordem dos grupos se inverte a cada quadro de video
-   e as cabecas piscam de leve em vez de uma delas sumir de vez. */
+/* Groups: each vid_grupo() call opens a group of sprites (the Hydra's heads). When they exceed the limit of 320
+   pixels per line, the VDP drops the last ones in the list; so the group order is reversed on every video frame
+   and the heads flicker slightly instead of one of them vanishing for good. */
 static u16 grupo[8], ngrupo;
 static vu16 ult_n, ult_g, vez_g;
 
@@ -130,11 +130,11 @@ void vid_grupo(void)
 	if (!vid_pula && ngrupo < 8) grupo[ngrupo++] = nlista;
 }
 
-static u16 *poe_sat(u16 *d, u16 de, u16 ate, u16 *k)	// [de, ate) de tras para a frente
+static u16 *poe_sat(u16 *d, u16 de, u16 ate, u16 *k)	// [from, to) back to front
 {
 	Spr *s = &lista[ate];
 	u16 n = ate - de, q = *k;
-	while (n-- && q < 80) {				// o ultimo desenhado fica por cima
+	while (n-- && q < 80) {				// the last one drawn stays on top
 		s--;
 		q++;
 		*d++ = s->y + 128;
@@ -150,7 +150,7 @@ static void fecha_sat(void)
 {
 	const u16 n = nlista, ng = ngrupo;
 	u16 *d, k = 0;
-	ult_g = 0;							// a interrupcao nao mexe enquanto as tabelas mudam
+	ult_g = 0;							// the interrupt keeps out while the tables change
 	d = poe_sat(sat, 0, n, &k);
 	if (!k) { sat[0] = 0; sat[1] = 0; sat[2] = 0; sat[3] = 0; k = 1; }
 	else d[-3] &= 0xFF00;
@@ -166,7 +166,7 @@ static void fecha_sat(void)
 	nlista = ngrupo = 0;
 }
 
-static void na_interrupcao(void)		// todo quadro de video, desenhe o jogo ou nao
+static void na_interrupcao(void)		// every video frame, whether the game draws or not
 {
 	if (!ult_g) return;
 	const u32 *p = (const u32 *)((vez_g ^= 1) ? sat2 : sat);
@@ -174,7 +174,7 @@ static void na_interrupcao(void)		// todo quadro de video, desenhe o jogo ou nao
 	for (u16 n = ult_n; n; n--) { *(vu32 *)VDP_DATA_PORT = *p++; *(vu32 *)VDP_DATA_PORT = *p++; }
 }
 
-// ---------------------------------------------------------------- sala
+// ---------------------------------------------------------------- room
 static const u8 *sala_dins, *sala_var;
 static u16 sala_n, hud_reenvia;
 const u8 *vid_sala_fore;
@@ -200,7 +200,7 @@ static void escreve_fila(void)
 	nfila = 0;
 }
 
-static inline u16 pos_plano(u16 pos)		// celula 0..1199 -> deslocamento no plano de 64 colunas
+static inline u16 pos_plano(u16 pos)		// cell 0..1199 -> offset in the 64-column plane
 {
 	u16 y = divu(pos, 40);
 	return (y << 7) + ((pos - ((y << 5) + (y << 3))) << 1);
@@ -364,13 +364,13 @@ void vid_anima(void)
 	}
 }
 
-// ---------------------------------------------------------------- quadro
+// ---------------------------------------------------------------- frame
 void vid_le_controle(void)
 {
 	pad_agora = JOY_readJoypad(JOY_1);
 }
 
-static u16 troca_janela = 0xFFFF;		// comando pendente do registrador da janela
+static u16 troca_janela = 0xFFFF;		// pending command for the window register
 
 void vid_espera(void)
 {
@@ -384,11 +384,11 @@ void vid_espera(void)
 }
 
 volatile u16 mede_linhas;
-u16 vid_custo;					// linhas de video gastas pelo ultimo passo desenhado
+u16 vid_custo;					// video lines spent by the last drawn step
 static u16 marca, vid_g;
 
 u16 vid_agora(void);
-u16 vid_agora(void)				// tempo em linhas (da a volta, so serve para diferencas)
+u16 vid_agora(void)				// time in lines (wraps around, only good for differences)
 {
 	u16 t, v;
 	do { t = vtimer; v = GET_VCOUNTER; } while (t != (u16)vtimer);
@@ -411,7 +411,7 @@ void vid_fim(void)
 	relogio++;
 }
 
-// ---------------------------------------------------------------- escuridao e cortina
+// ---------------------------------------------------------------- darkness and curtain
 void vid_escuro(s16 cx, s16 cy, u16 grande)
 {
 	if (vid_pula) return;
@@ -453,7 +453,7 @@ static void corte_linha(u16 l, u16 at)
 
 void vid_corte(s16 h)
 {
-	// so as linhas entre a borda velha e a nova mudam
+	// only the lines between the old and the new edge change
 	if (vid_esc) return;
 	if (h < 0) h = 0;
 	if (h > 112) h = 112;
@@ -468,7 +468,7 @@ void vid_corte(s16 h)
 	corte_h = h;
 }
 
-// ---------------------------------------------------------------- HUD (janela, 24x5 tiles na RAM)
+// ---------------------------------------------------------------- HUD (window, 24x5 tiles in RAM)
 static s16 hud_hp, hud_max;
 static u16 hud_mun, hud_arma, hud_ven, hud_lado, hud_esc, hud_vivo;
 
@@ -495,7 +495,7 @@ static void hud_barra(s16 de, s16 ate, u8 c)
 
 static void hud_mapa(void)
 {
-	// em cima: linhas 0-4; embaixo: 22-26 (as demais da janela ficam vazias, ou pretas na sala escura)
+	// top: rows 0-4; bottom: 22-26 (the other window rows stay empty, or black in a dark room)
 	u16 v = vid_esc ? (HI | PAL(1) | T_PRETO) : 0;
 	u16 l0 = hud_lado ? 22 : 0, n = hud_lado ? 6 : 5;
 	for (u16 l = 0; l < n; l++) {
@@ -522,7 +522,7 @@ void vid_hud(u16 lado, s16 hp, s16 mx, u16 ven, u16 mun, u16 arma)
 	if (mx > 148) mx = 148;
 	if (hp > mx) hp = mx;
 	ven = ven > 0;
-	if (hud_esc != vid_esc) hud_vivo = 0;		// na sala escura o fundo do HUD e preto
+	if (hud_esc != vid_esc) hud_vivo = 0;		// in a dark room the HUD background is black
 	if (!hud_vivo) {
 		memset(hud32, 0, sizeof hud32);
 		if (vid_esc) for (u16 i = 0; i < 960; i++) hud32[i] = 0x11111111;
@@ -566,13 +566,13 @@ void vid_hud(u16 lado, s16 hp, s16 mx, u16 ven, u16 mun, u16 arma)
 	if (lado != hud_lado || hud_esc != vid_esc) { hud_lado = lado; hud_mapa(); }
 }
 
-// ---------------------------------------------------------------- tela de desenho na RAM
+// ---------------------------------------------------------------- drawing canvas in RAM
 static u16 cv_w, cv_h, cv_cx;
 
 static inline u8 *cv_end(s16 x, s16 y)
 {
 	u16 t;
-	if (cv_cx) t = ((x >> 5) << 4) + (((x >> 3) & 3) << 2) + (y >> 3);	// sprites de 4x4
+	if (cv_cx) t = ((x >> 5) << 4) + (((x >> 3) & 3) << 2) + (y >> 3);	// 4x4 sprites
 	else t = (y >> 3) * cv_w + (x >> 3);
 	return cv + (t << 5) + ((y & 7) << 2) + ((x & 7) >> 1);
 }
@@ -589,7 +589,7 @@ void cv_limpa(u16 w, u16 h, u16 caixa)
 	memset(cv32, 0, w * h * 32);
 }
 
-void cv_ret(s16 x, s16 y, s16 w, s16 h, u16 cor)	// por palavras de 8 pixels
+void cv_ret(s16 x, s16 y, s16 w, s16 h, u16 cor)	// in words of 8 pixels
 {
 	u32 v = cor | cor << 4; v |= v << 8; v |= v << 16;
 	const s16 fx = x + w;
@@ -612,7 +612,7 @@ void cv_glifo(s16 x, s16 y, u16 g, u16 cor)
 	u32 v = cor | cor << 4; v |= v << 8; v |= v << 16;
 	const u16 d = (x & 7) << 2;
 	const s16 lim = cv_w << 3, alt = min(16, (cv_h << 3) - y);
-	for (u16 c = 0; c < 3; c++) {			// ate 3 tiles de largura
+	for (u16 c = 0; c < 3; c++) {			// up to 3 tiles wide
 		const s16 tx = (x & ~7) + (c << 3);
 		if (tx >= lim) break;
 		if (c == 2 && !d) break;
@@ -659,7 +659,7 @@ void cv_caixa_mostra(s16 x, s16 y)
 	}
 }
 
-// ---------------------------------------------------------------- telas cheias
+// ---------------------------------------------------------------- full screens
 void tela_abre(void)
 {
 	vid_apaga();
@@ -731,7 +731,7 @@ void tela_centro(u16 p, s16 x, s16 y)
 
 void tela_rola(s16 y) { VDP_setVerticalScrollVSync(BG_A, y); }
 
-// ---------------------------------------------------------------- SRAM (so com as interrupcoes desligadas)
+// ---------------------------------------------------------------- SRAM (only with interrupts disabled)
 int sram_le(u16 pos, u8 *d, u16 n)
 {
 	u8 s = 0x5A, m;
@@ -759,10 +759,10 @@ void sram_grava(u16 pos, const u8 *d, u16 n)
 
 u16 vid_aleatorio(void) { return random(); }
 
-// ---------------------------------------------------------------- memoria dos objetos: blocos de tamanho fixo
+// ---------------------------------------------------------------- object memory: fixed-size blocks
 static u32 peq[132][6], med[66][24], gra[6][40];
 static u32 enorme[400];
-u16 mem_min[3] = {132, 66, 6};			// menor sobra de cada tamanho (para medir)
+u16 mem_min[3] = {132, 66, 6};			// lowest number left of each size (for measuring)
 static u8 peq_l[132], med_l[66], gra_l[6], npeq, nmed, ngra, enorme_u;
 
 static void mem_init(void)
@@ -778,7 +778,7 @@ void *mem_pega(u16 n)
 	if (n <= 96 && nmed) { nmed--; if (nmed < mem_min[1]) mem_min[1] = nmed; return med[med_l[nmed]]; }
 	if (n <= 160 && ngra) { ngra--; if (ngra < mem_min[2]) mem_min[2] = ngra; return gra[gra_l[ngra]]; }
 	if (n <= 1600 && !enorme_u) { enorme_u = 1; return enorme; }
-	vid_morre("SEM MEMORIA");
+	vid_morre("OUT OF MEM.");
 	return 0;
 }
 
@@ -799,7 +799,7 @@ void vid_morre(const char *msg)
 	SYS_die(msg);
 }
 
-#ifdef PERFIL
+#ifdef PROFILE
 extern void perfil_hint(void);
 u32 perfil_buf[512];
 vu16 perfil_n;
@@ -832,7 +832,7 @@ void vid_init(void)
 	tab = (const u16 *)A_tabelas;
 	SYS_enableInts();
 	ult_quadro = vtimer;
-#ifdef PERFIL
+#ifdef PROFILE
 	SYS_setHIntCallback(perfil_hint);
 	VDP_setHIntCounter(6);
 	VDP_setHInterrupt(TRUE);

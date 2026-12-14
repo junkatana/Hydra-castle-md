@@ -1,4 +1,4 @@
-// Hydra Castle Labyrinth (Mega Drive) - ponto fixo 16.16 no lugar de "double". GPLv2.
+// Hydra Castle Labyrinth (Mega Drive) - 16.16 fixed point in place of "double". GPLv2.
 #ifndef FIX_H
 #define FIX_H
 typedef signed short s16_;
@@ -10,7 +10,7 @@ static inline u16_ divu_w(unsigned a, u16_ b) { __asm__("divu.w %1,%0" : "+d"(a)
 static inline s16_ mods_w(int a, s16_ b) { __asm__("divs.w %1,%0\n\tswap %0" : "+d"(a) : "dmi"(b) : "cc"); return (s16_)a; }
 static inline int alto(int v) { return (int)((unsigned)v << 16); }
 
-static inline int mul_fi(int v, int i)			// 16.16 * inteiro de 16 bits
+static inline int mul_fi(int v, int i)			// 16.16 * 16-bit integer
 {
 	if (__builtin_constant_p(i) && (i == 0 || i == 1 || i == -1 || i == 2 || i == 3 || i == 4 || i == 8 || i == 5)) return v * i;
 	s16_ k = (s16_)i;
@@ -42,7 +42,7 @@ struct fix {
 	template<class T> constexpr fix(T i, typename se<ehint<T>::v, int>::t = 0) : v((int)((unsigned)(int)i << 16)) {}
 	constexpr fix(double d) : v((int)(d * 65536.0)) {}
 	static fix raw(int r) { fix f; f.v = r; return f; }
-	operator int() const { return (v + ((v >> 31) & 0xFFFF)) >> 16; }	// trunca para zero, como no C
+	operator int() const { return (v + ((v >> 31) & 0xFFFF)) >> 16; }	// truncates toward zero, as in C
 	int floor_() const { return v >> 16; }
 	fix operator-() const { return raw(-v); }
 	fix& operator+=(fix o) { v += o.v; return *this; }
@@ -81,10 +81,10 @@ FCMP(<) FCMP(>) FCMP(<=) FCMP(>=) FCMP(==) FCMP(!=)
 static inline fix ffloor(fix a) { return fix::raw(a.v & 0xFFFF0000); }
 fix sind(fix graus);
 static inline fix cosd(fix g) { return sind(fix::raw(g.v + (90 << 16))); }
-fix atan2d(fix y, fix x);		// graus, -180..180
-fix distf(fix a, fix b);		// raiz(a*a + b*b)
+fix atan2d(fix y, fix x);		// degrees, -180..180
+fix distf(fix a, fix b);		// sqrt(a*a + b*b)
 
-// ponteiro que vira qualquer tipo, como o void* do C
+// pointer that converts to any type, like C's void*
 struct anyp {
 	void* p;
 	anyp() {}
