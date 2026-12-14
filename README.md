@@ -13,6 +13,10 @@ ROM: `hydra-castle.bin` (2944 KiB, with SRAM). To play: `./play.sh` with BlastEm
 No patch or original ROM is required. The supplied ROM is included as-is; see
 [RELEASE_NOTES.md](RELEASE_NOTES.md) and `hydra-castle.sha256` for its identity.
 
+## Support
+
+The game is free. If you enjoy my work, you can [support me on Patreon](https://www.patreon.com/cw/JunkatanaGames).
+
 ## Controls
 | Button | Action |
 |---|---|

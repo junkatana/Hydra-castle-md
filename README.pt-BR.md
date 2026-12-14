@@ -5,6 +5,10 @@
 Porte do metroidvania de E. Hashimoto (Buster, 2011), a partir do port em C/SDL do ptitSeb (fontes de referência e dados em `original/`).
 ROM: `hydra-castle.bin` (2944 KB, com SRAM). Jogar: `./play.sh` com BlastEm instalado.
 
+## Apoie
+
+O jogo é gratuito. Se você gosta do meu trabalho, pode [me apoiar no Patreon](https://www.patreon.com/cw/JunkatanaGames).
+
 ## Controles
 | Botão | Ação |
 |---|---|
